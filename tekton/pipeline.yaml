@@ -1,0 +1,47 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: java-build-push
+spec:
+  params:
+    - name: image-tag
+      type: string
+    - name: repo-url
+      type: string
+      default: https://github.com/akeblom/java-app.git
+    - name: revision
+      type: string
+      default: main
+  workspaces:
+    - name: source
+  tasks:
+    - name: build-and-test
+      taskRef:
+        name: maven-build
+      params:
+        - name: repo-url
+          value: $(params.repo-url)
+        - name: revision
+          value: $(params.revision)
+      workspaces:
+        - name: source
+          workspace: source
+
+    - name: build-image
+      runAfter: [build-and-test]
+      taskRef:
+        name: kaniko
+      params:
+        - name: IMAGE
+          value: localhost:5000/java-app:$(params.image-tag)
+      workspaces:
+        - name: source
+          workspace: source
+
+    - name: update-config-repo
+      runAfter: [build-image]
+      taskRef:
+        name: git-update-image-tag
+      params:
+        - name: image-tag
+          value: $(params.image-tag)

@@ -1,0 +1,19 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: kaniko
+spec:
+  params:
+    - name: IMAGE
+      type: string
+  workspaces:
+    - name: source
+  steps:
+    - name: build-and-push
+      image: gcr.io/kaniko-project/executor:latest
+      args:
+        - --context=/workspace/source
+        - --dockerfile=/workspace/source/Dockerfile
+        - --destination=$(params.IMAGE)
+        - --insecure
+        - --skip-tls-verify

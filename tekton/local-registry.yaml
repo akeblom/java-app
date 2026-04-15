@@ -1,0 +1,79 @@
+# Local container registry for minikube
+# Deploys registry:2 and a socat proxy DaemonSet so that
+# localhost:5000 on every node forwards to the registry service.
+# This makes localhost:5000 usable as an insecure registry without
+# any extra Docker daemon configuration.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: kube-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: registry
+  template:
+    metadata:
+      labels:
+        app: registry
+    spec:
+      containers:
+        - name: registry
+          image: registry:2
+          ports:
+            - containerPort: 5000
+          env:
+            - name: REGISTRY_STORAGE_DELETE_ENABLED
+              value: "true"
+          volumeMounts:
+            - name: registry-data
+              mountPath: /var/lib/registry
+      volumes:
+        - name: registry-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  namespace: kube-system
+spec:
+  selector:
+    app: registry
+  ports:
+    - name: registry
+      port: 5000
+      targetPort: 5000
+---
+# Proxy DaemonSet: forwards localhost:5000 on every node to the
+# registry Service so that kubelet can pull images using localhost:5000
+# (which Docker treats as an allowed insecure registry).
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: registry-proxy
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels:
+      app: registry-proxy
+  template:
+    metadata:
+      labels:
+        app: registry-proxy
+    spec:
+      hostNetwork: true
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          effect: NoSchedule
+      containers:
+        - name: socat
+          image: alpine/socat:latest
+          args:
+            - TCP-LISTEN:5000,fork,reuseaddr
+            - TCP:registry.kube-system.svc.cluster.local:5000
+          ports:
+            - containerPort: 5000
+              hostPort: 5000

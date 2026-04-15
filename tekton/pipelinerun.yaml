@@ -1,0 +1,19 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: java-build-push-
+  namespace: default
+spec:
+  pipelineRef:
+    name: java-build-push
+  params:
+    - name: image-tag
+      value: "6673121"
+    - name: repo-url
+      value: https://github.com/akeblom/java-app.git
+    - name: revision
+      value: main
+  workspaces:
+    - name: source
+      persistentVolumeClaim:
+        claimName: tekton-source-pvc

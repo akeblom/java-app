@@ -1,0 +1,33 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-update-image-tag
+spec:
+  params:
+    - name: repo-url
+      type: string
+      default: https://github.com/akeblom/java-app-config.git
+    - name: image-tag
+      type: string
+  steps:
+    - name: update-and-push
+      image: alpine/git:latest
+      env:
+        - name: GITHUB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: github-credentials
+              key: token
+      script: |
+        #!/bin/sh
+        set -e
+        git clone "https://${GITHUB_TOKEN}@github.com/akeblom/java-app-config.git" /workspace/config
+        cd /workspace/config
+
+        sed -i 's/  tag: .*/  tag: "$(params.image-tag)"/' charts/java-app/values.yaml
+
+        git config user.email "tekton@kubelab"
+        git config user.name "Tekton"
+        git add charts/java-app/values.yaml
+        git commit -m "ci: update image tag to $(params.image-tag)"
+        git push

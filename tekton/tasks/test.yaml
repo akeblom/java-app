@@ -1,0 +1,29 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: maven-test
+spec:
+  params:
+    - name: repo-url
+      type: string
+      default: https://github.com/akeblom/java-app.git
+    - name: revision
+      type: string
+      default: main
+  workspaces:
+    - name: source
+  steps:
+    - name: clone
+      image: alpine/git:latest
+      script: |
+        #!/bin/sh
+        set -e
+        git clone $(params.repo-url) --branch $(params.revision) --depth 1 /workspace/source
+
+    - name: test
+      image: maven:3.9-eclipse-temurin-21
+      workingDir: /workspace/source
+      script: |
+        #!/bin/sh
+        set -e
+        mvn test
