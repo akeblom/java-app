@@ -21,7 +21,7 @@ spec:
       script: |
         #!/bin/sh
         set -e
-        git clone "https://${GITHUB_TOKEN}@github.com/akeblom/java-app-config.git" /workspace/config
+        git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/akeblom/java-app-config.git" /workspace/config
         cd /workspace/config
 
         sed -i 's/  tag: .*/  tag: "$(params.image-tag)"/' charts/java-app/values.yaml
@@ -30,4 +30,4 @@ spec:
         git config user.name "Tekton"
         git add charts/java-app/values.yaml
         git commit -m "ci: update image tag to $(params.image-tag)"
-        git push
+        GIT_TERMINAL_PROMPT=0 git push "https://x-access-token:${GITHUB_TOKEN}@github.com/akeblom/java-app-config.git" HEAD:main

@@ -1,0 +1,231 @@
+# GitHub Webhook Trigger för Tekton
+#
+# Setup-steg:
+# 1. Applicera: kubectl apply -f tekton/triggers/github-trigger.yaml
+# 2. Skapa webhook-secret:
+#      kubectl create secret generic github-webhook-secret \
+#        --from-literal=secret="<ditt-hemliga-token>" \
+#        --dry-run=client -o yaml | kubectl apply -f -
+# 3. Hämta NodePort:
+#      kubectl get svc el-github-listener
+# 4. Exponera med ngrok (för lokal minikube):
+#      ngrok http <node-ip>:<node-port>
+# 5. Konfigurera webhook i GitHub-repot:
+#      Settings → Webhooks → Add webhook
+#      Payload URL: https://<ngrok-url>
+#      Content type: application/json
+#      Secret: samma som i steget ovan
+#      Events: Just the push event
+
+---
+# ServiceAccount som EventListener kör under
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tekton-triggers-sa
+  namespace: default
+
+---
+# ClusterRole för cluster-scoped resurser (t.ex. ClusterInterceptors)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tekton-triggers-clusterrole
+rules:
+  - apiGroups: ["triggers.tekton.dev"]
+    resources:
+      - clusterinterceptors
+      - interceptors
+      - clustertriggerbindings
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources:
+      - mutatingwebhookconfigurations
+      - validatingwebhookconfigurations
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tekton-triggers-clusterrolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-triggers-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: tekton-triggers-sa
+    namespace: default
+
+---
+# Namespace-scoped behörigheter
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tekton-triggers-role
+  namespace: default
+rules:
+  - apiGroups: ["triggers.tekton.dev"]
+    resources:
+      - eventlisteners
+      - triggerbindings
+      - triggertemplates
+      - triggers
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["tekton.dev"]
+    resources:
+      - pipelineruns
+      - taskruns
+    verbs: ["create", "get", "list", "watch"]
+  - apiGroups: [""]
+    resources:
+      - configmaps
+      - secrets
+      - serviceaccounts
+    verbs: ["get", "list", "watch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tekton-triggers-rolebinding
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tekton-triggers-role
+subjects:
+  - kind: ServiceAccount
+    name: tekton-triggers-sa
+    namespace: default
+
+---
+# Webhook-secret — byt ut värdet innan deploy!
+# Kör: kubectl create secret generic github-webhook-secret \
+#        --from-literal=secret="<ditt-token>" --dry-run=client -o yaml | kubectl apply -f -
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-webhook-secret
+  namespace: default
+type: Opaque
+stringData:
+  secret: "changeme-webhook-secret-token"
+
+---
+# TriggerBinding — extraherar värden från GitHub push payload
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: github-push-binding
+  namespace: default
+spec:
+  params:
+    - name: git-repo-url
+      value: $(body.repository.clone_url)
+    - name: git-revision
+      value: $(body.after)
+    - name: git-repo-name
+      value: $(body.repository.name)
+    - name: git-commit-sha
+      value: $(body.after)
+    - name: git-ref
+      value: $(body.ref)
+
+---
+# TriggerTemplate — skapar PipelineRun vid varje push
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: github-pipeline-template
+  namespace: default
+spec:
+  params:
+    - name: git-repo-url
+      description: Git-repots clone URL
+    - name: git-revision
+      description: Commit SHA som triggade bygget
+    - name: git-repo-name
+      description: Repots namn
+    - name: git-commit-sha
+      description: Commit SHA används som image-tagg
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: $(tt.params.git-repo-name)-
+        namespace: default
+        labels:
+          app.kubernetes.io/managed-by: tekton-triggers
+          triggers.tekton.dev/trigger: github-push-trigger
+          git-commit: $(tt.params.git-commit-sha)
+      spec:
+        pipelineRef:
+          name: java-build-push
+        params:
+          - name: image-tag
+            value: $(tt.params.git-commit-sha)
+          - name: repo-url
+            value: $(tt.params.git-repo-url)
+          - name: revision
+            value: $(tt.params.git-revision)
+        taskRunSpecs:
+          - pipelineTaskName: build-image
+            podTemplate:
+              hostNetwork: true
+        workspaces:
+          - name: source
+            persistentVolumeClaim:
+              claimName: tekton-source-pvc
+
+---
+# EventListener — lyssnar på GitHub webhook-anrop
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: github-listener
+  namespace: default
+spec:
+  serviceAccountName: tekton-triggers-sa
+  triggers:
+    - name: github-push-trigger
+      interceptors:
+        # Verifiera GitHub webhook-signaturen
+        - ref:
+            name: "github"
+          params:
+            - name: "secretRef"
+              value:
+                secretName: github-webhook-secret
+                secretKey: secret
+            - name: "eventTypes"
+              value: ["push"]
+        # Filtrera på main-branchen — ta bort detta för att trigga på alla branches
+        - ref:
+            name: "cel"
+          params:
+            - name: "filter"
+              value: "body.ref == 'refs/heads/main'"
+      bindings:
+        - ref: github-push-binding
+      template:
+        ref: github-pipeline-template
+
+---
+# Service — NodePort gör EventListener åtkomlig utanför klustret
+# Hämta port med: kubectl get svc el-github-listener -o jsonpath='{.spec.ports[0].nodePort}'
+apiVersion: v1
+kind: Service
+metadata:
+  name: el-github-listener
+  namespace: default
+spec:
+  type: NodePort
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    eventlistener: github-listener

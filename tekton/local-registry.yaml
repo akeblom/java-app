@@ -73,7 +73,7 @@ spec:
           image: alpine/socat:latest
           args:
             - TCP-LISTEN:5000,fork,reuseaddr
-            - TCP:registry.kube-system.svc.cluster.local:5000
+            - TCP:10.101.224.26:5000
           ports:
             - containerPort: 5000
               hostPort: 5000
