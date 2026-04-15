@@ -20,7 +20,8 @@ spec:
         #!/bin/sh
         set -e
         find . -mindepth 1 -delete
-        git clone $(params.repo-url) --branch $(params.revision) --depth 1 .
+        git clone $(params.repo-url) .
+        git checkout $(params.revision)
 
     - name: build
       image: maven:3.9-eclipse-temurin-21

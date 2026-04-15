@@ -1,4 +1,3 @@
-.ONESHELL:
 SHELL     := /bin/bash
 REPO_URL  := https://github.com/akeblom/java-app.git
 REVISION  := $(shell git rev-parse HEAD)
@@ -15,31 +14,8 @@ setup:
 
 ## run         Start a PipelineRun for the current commit
 run:
-	kubectl create -f - <<EOF
-	apiVersion: tekton.dev/v1
-	kind: PipelineRun
-	metadata:
-	  generateName: java-build-push-
-	  namespace: default
-	spec:
-	  pipelineRef:
-	    name: java-build-push
-	  params:
-	    - name: image-tag
-	      value: "$(IMAGE_TAG)"
-	    - name: repo-url
-	      value: "$(REPO_URL)"
-	    - name: revision
-	      value: "$(REVISION)"
-	  taskRunSpecs:
-	    - pipelineTaskName: build-image
-	      podTemplate:
-	        hostNetwork: true
-	  workspaces:
-	    - name: source
-	      persistentVolumeClaim:
-	        claimName: tekton-source-pvc
-	EOF
+	IMAGE_TAG=$(IMAGE_TAG) REPO_URL=$(REPO_URL) REVISION=$(REVISION) \
+	  envsubst < tekton/pipelinerun.yaml | kubectl create -f -
 
 ## logs        Follow logs for the latest PipelineRun
 logs:

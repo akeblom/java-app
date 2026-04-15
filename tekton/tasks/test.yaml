@@ -18,7 +18,8 @@ spec:
       script: |
         #!/bin/sh
         set -e
-        git clone $(params.repo-url) --branch $(params.revision) --depth 1 /workspace/source
+        git clone $(params.repo-url) /workspace/source
+        cd /workspace/source && git checkout $(params.revision)
 
     - name: test
       image: maven:3.9-eclipse-temurin-21

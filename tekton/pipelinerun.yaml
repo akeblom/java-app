@@ -8,11 +8,11 @@ spec:
     name: java-build-push
   params:
     - name: image-tag
-      value: "6673121"
+      value: "${IMAGE_TAG}"
     - name: repo-url
-      value: https://github.com/akeblom/java-app.git
+      value: "${REPO_URL}"
     - name: revision
-      value: main
+      value: "${REVISION}"
   taskRunSpecs:
     - pipelineTaskName: build-image
       podTemplate:
